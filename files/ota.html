@@ -85,7 +85,7 @@
 
     <script>
         // Завантаження поточної версії при старті
-        fetch('/status')
+        fetch('/api/status')
             .then(response => response.json())
             .then(data => {
                 document.getElementById('cur-project').innerText = data.project || 'Невідомо';
