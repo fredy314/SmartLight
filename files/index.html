@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smart Light</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Smart Light 💡</h1>
+            <div id="connection-status" class="status-badge status-offline">Відключено</div>
+        </header>
+
+        <div class="dashboard">
+            <!-- Блок увімкнення/вимкнення -->
+            <div class="card">
+                <button id="power-btn" class="power-btn btn-off" onclick="togglePower()">УВІМКНУТИ</button>
+                <div style="margin-top: 16px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-color); padding-top: 16px;">
+                    <span style="font-weight: 600; font-size: 0.95rem;">🌙 Тільки вночі</span>
+                    <label class="switch" style="position: relative; display: inline-block; width: 50px; height: 26px;">
+                        <input type="checkbox" id="night-mode-toggle" onchange="toggleNightMode()" style="opacity: 0; width: 0; height: 0;">
+                        <span class="slider round" style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 26px;">
+                            <span style="position: absolute; content: ''; height: 18px; width: 18px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%;"></span>
+                        </span>
+                    </label>
+                    <style>
+                        #night-mode-toggle:checked + .slider { background-color: #2196F3; }
+                        #night-mode-toggle:checked + .slider > span { transform: translateX(24px); }
+                    </style>
+                </div>
+            </div>
+
+            <!-- Блок пресетів кольорів -->
+            <div class="card">
+                <div class="card-label">Шаблони кольорів</div>
+                <div id="presets-container" class="presets-grid"></div>
+            </div>
+
+            <!-- Блок ручного налаштування кольорів та яскравості -->
+            <div class="card">
+                <div class="card-label">Ручне налаштування</div>
+                
+                <div class="brightness-card" style="margin-bottom: 20px; border-bottom: 1px solid var(--border-color); padding-bottom: 20px;">
+                    <div class="brightness-control">
+                        <span class="brightness-icon">☀️</span>
+                        <input type="range" id="slider-br" min="0" max="100" value="100" class="color-slider" oninput="updateBrightnessPreview()" onchange="sendBrightness()">
+                        <span id="val-br" class="brightness-value">100%</span>
+                    </div>
+                </div>
+
+                <div class="brightness-card">
+                    <div class="brightness-control">
+                        <span class="brightness-icon">🔴</span>
+                        <input type="range" id="slider-r" min="0" max="255" value="255" class="color-slider" oninput="updateColorPreview()" onchange="sendColor()">
+                        <span id="val-r" class="brightness-value">255</span>
+                    </div>
+                    
+                    <div class="brightness-control">
+                        <span class="brightness-icon">🟢</span>
+                        <input type="range" id="slider-g" min="0" max="255" value="255" class="color-slider" oninput="updateColorPreview()" onchange="sendColor()">
+                        <span id="val-g" class="brightness-value">255</span>
+                    </div>
+                    
+                    <div class="brightness-control">
+                        <span class="brightness-icon">🔵</span>
+                        <input type="range" id="slider-b" min="0" max="255" value="255" class="color-slider" oninput="updateColorPreview()" onchange="sendColor()">
+                        <span id="val-b" class="brightness-value">255</span>
+                    </div>
+                </div>
+                <div id="color-preview" class="color-preview"></div>
+            </div>
+
+            <!-- Блок інформації про час -->
+            <div class="card-grid">
+                <div class="card time-card">
+                    <div class="card-label">ПОТОЧНИЙ ЧАС</div>
+                    <div id="time-val" class="card-value">--:--</div>
+                    <div class="card-footer">
+                        Синхронізовано: <span id="sync-val" style="font-weight: 600;">Ні</span>
+                    </div>
+                </div>
+
+                <div class="card time-card" style="border-top-color: #f39c12;">
+                    <div class="card-label">СХІД / ЗАХІД СОНЦЯ</div>
+                    <div style="font-size: 2rem; font-weight: 700; margin-top: 10px;">
+                        🌅 <span id="sunrise-val">--:--</span>
+                    </div>
+                    <div style="font-size: 2rem; font-weight: 700; margin-top: 10px;">
+                        🌇 <span id="sunset-val">--:--</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="card" style="text-align: center;">
+                <div class="card-label">Версія прошивки</div>
+                <div id="version-val" style="font-size: 1.2rem; font-weight: 600;">-</div>
+            </div>
+        </div>
+
+        <footer>
+            <a href="/ota.html" class="ota-link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                Оновлення ПЗ (OTA)
+            </a>
+            <div class="copyright">Smart Light © 2026</div>
+        </footer>
+    </div>
+    <script src="scripts.js"></script>
+</body>
+</html>

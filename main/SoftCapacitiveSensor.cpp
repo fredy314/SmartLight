@@ -89,6 +89,3 @@ bool SoftCapacitiveSensor::update() {
     return trigger_action;
 }
 
-void SoftCapacitiveSensor::logValues() {
-    ESP_LOGI(TAG, "[Налаштування] Raw Cycles: %lu | Filtered: %lu | Поточний Threshold: %lu", readRaw(1), filtered_value, threshold);
-}

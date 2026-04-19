@@ -2,11 +2,22 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "nvs_flash.h"
 
 #include "RGBLed.h"
 #include "SoftCapacitiveSensor.h"
+#include "WifiManager.h"
+#include "SunTimeManager.h"
+#include "EspNowTimeSync.h"
+#include "WebServerManager.h"
+#include "MqttManager.h"
 
 static const char *TAG = "SmartLightApp";
+
+// Налаштування Wi-Fi
+#define WIFI_SSID "HomeF"
+#define WIFI_PASSWORD "21122112"
+#define HOSTNAME "smartlight"
 
 // Піни RGB світлодіодів
 #define LIGHT_PIN_R GPIO_NUM_3
@@ -20,18 +31,47 @@ static const char *TAG = "SmartLightApp";
 // Порогове значення для спрацьовування. Потребує експериментального калібрування!
 #define TOUCH_THRESHOLD 150 
 
+RGBLed led(LIGHT_PIN_R, LIGHT_PIN_G, LIGHT_PIN_B);
+
 extern "C" void app_main(void)
 {
+    // Ініціалізація NVS (необхідно для Wi-Fi та SPIFFS)
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
     ESP_LOGI(TAG, "Ініціалізація Smart Light (C++ Refactored)...");
 
-    RGBLed led(LIGHT_PIN_R, LIGHT_PIN_G, LIGHT_PIN_B);
     led.init();
+    // Встановлюємо початковий колір, наприклад, приємний теплий білий/жовтуватий:
+    led.setColor(255, 200, 50); 
 
     SoftCapacitiveSensor sensor(TOUCH_SEND_PIN, TOUCH_RECEIVE_PIN, TOUCH_THRESHOLD);
     sensor.init();
 
-    // Лічильник для періодичного логування
-    uint32_t log_counter = 0;
+    // 1. Ініціалізуємо SPIFFS
+    WebServerManager::init_spiffs();
+    
+    // 2. Ініціалізуємо WiFi
+    WifiManager::init(WIFI_SSID, WIFI_PASSWORD);
+    WifiManager::setHostName(HOSTNAME);
+    
+    // 3. Ініціалізуємо NTP (SunTimeManager)
+    SunTimeManager::init();
+    
+    // 4. Ініціалізуємо Web Server
+    WebServerManager::start_server();
+    
+    // 5. Ініціалізуємо MQTT Manager
+    MqttManager::init();
+    
+    // 6. Ініціалізуємо ESP-NOW Time Sync
+    EspNowTimeSync::init();
+
+    uint32_t loop_counter = 0;
 
     while (1) {
         // Оновлюємо стан сенсора. Повертає true, якщо зафіксовано нове натискання.
@@ -40,10 +80,15 @@ extern "C" void app_main(void)
             ESP_LOGI(TAG, ">>> ДОТИК ЗАФІКСОВАНО! Світло: %s", led.isOn() ? "УВІМКНЕНО" : "ВИМКНЕНО");
         }
 
-        // Кожні 500 мс (приблизно) виводимо лог для калібрування
-        if (++log_counter >= 16) { // 16 * 30ms ~= 480ms
-            sensor.logValues();
-            log_counter = 0;
+        // Щосекунди перевіряємо режим "Тільки вночі"
+        if (++loop_counter >= 33) { // 33 * 30ms ~= 1000ms
+            loop_counter = 0;
+            if (led.getNightModeOnly() && led.isOn()) {
+                if (!SunTimeManager::isNight()) {
+                    ESP_LOGI(TAG, "Daytime detected, Night Mode is ON. Turning off light.");
+                    led.setOn(false);
+                }
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(30));
