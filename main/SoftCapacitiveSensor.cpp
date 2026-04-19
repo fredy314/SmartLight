@@ -3,8 +3,10 @@
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
 #include "esp_cpu.h" // Для esp_cpu_get_cycle_count()
+#include "esp_pm.h"
 
 static const char* TAG = "SoftCapacitiveSensor";
+static esp_pm_lock_handle_t pm_lock = NULL;
 
 SoftCapacitiveSensor::SoftCapacitiveSensor(gpio_num_t send, gpio_num_t receive, uint32_t thresh)
     : send_pin(send), receive_pin(receive), threshold(thresh), 
@@ -21,10 +23,23 @@ void SoftCapacitiveSensor::init() {
     // Встановлюємо початкове значення для фільтра
     filtered_value = readRaw(10);
     ESP_LOGI(TAG, "Сенсор (Digital RC + CPU Cycles) ініціалізовано. Базове значення: %lu", filtered_value);
+
+#if CONFIG_PM_ENABLE
+    esp_err_t err = esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "sensor_lock", &pm_lock);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to create PM lock!");
+    }
+#endif
 }
 
 uint32_t SoftCapacitiveSensor::readRaw(uint8_t samples) {
     uint32_t total_cycles = 0;
+    
+#if CONFIG_PM_ENABLE
+    if (pm_lock) {
+        esp_pm_lock_acquire(pm_lock);
+    }
+#endif
     
     for (uint8_t s = 0; s < samples; s++) {
         // 1. Розряджаємо RC-ланцюг
@@ -55,6 +70,12 @@ uint32_t SoftCapacitiveSensor::readRaw(uint8_t samples) {
         // Повертаємо send_pin в 0 для безпеки
         gpio_set_level(send_pin, 0);
     }
+    
+#if CONFIG_PM_ENABLE
+    if (pm_lock) {
+        esp_pm_lock_release(pm_lock);
+    }
+#endif
     
     return total_cycles / samples;
 }

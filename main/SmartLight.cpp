@@ -3,6 +3,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
+#include "esp_pm.h"
 
 #include "RGBLed.h"
 #include "SoftCapacitiveSensor.h"
@@ -45,6 +46,17 @@ extern "C" void app_main(void)
 
     ESP_LOGI(TAG, "Ініціалізація Smart Light (C++ Refactored)...");
 
+#if CONFIG_PM_ENABLE
+    // Налаштування Power Management (DFS та Light Sleep)
+    esp_pm_config_t pm_config = {
+        .max_freq_mhz = 160,
+        .min_freq_mhz = 40,
+        .light_sleep_enable = true
+    };
+    ESP_ERROR_CHECK(esp_pm_configure(&pm_config));
+    ESP_LOGI(TAG, "Power Management enabled: DFS (160-40 MHz) + Light Sleep");
+#endif
+
     led.init();
     // Встановлюємо початковий колір, наприклад, приємний теплий білий/жовтуватий:
     led.setColor(255, 200, 50); 
@@ -75,10 +87,10 @@ extern "C" void app_main(void)
 
     while (1) {
         // Оновлюємо стан сенсора. Повертає true, якщо зафіксовано нове натискання.
-        if (sensor.update()) {
+        /*if (sensor.update()) { // TODO: ввімкнути коли буде стабільна робота
             led.toggle();
             ESP_LOGI(TAG, ">>> ДОТИК ЗАФІКСОВАНО! Світло: %s", led.isOn() ? "УВІМКНЕНО" : "ВИМКНЕНО");
-        }
+        }*/
 
         // Щосекунди перевіряємо режим "Тільки вночі"
         if (++loop_counter >= 33) { // 33 * 30ms ~= 1000ms

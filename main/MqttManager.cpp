@@ -40,7 +40,8 @@ void MqttManager::init() {
     std::string mqttClientId = deviceId;
     void* mem = ::operator new(sizeof(MQTTRemote));
     std::memset(mem, 0, sizeof(MQTTRemote));
-    MQTTRemote* remote = new (mem) MQTTRemote(mqttClientId.c_str(), "mqtt.lan", 1883, "", "", 2048, 10);
+    // Збільшуємо keepAlive до 120 секунд для сумісності з Light Sleep
+    MQTTRemote* remote = new (mem) MQTTRemote(mqttClientId.c_str(), "mqtt.lan", 1883, "", "", 2048, 120);
     _mqtt_remote.reset(remote);
 
     _ha_bridge = std::make_unique<HaBridge>(*_mqtt_remote, deviceId, _json_this_device_doc);
