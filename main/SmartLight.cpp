@@ -72,8 +72,11 @@ extern "C" void app_main(void)
     // Перевірка заряду перед стартом системи
     if (battery_monitor.getPercentage() < 5) {
         ESP_LOGE(TAG, "КРИТИЧНО НИЗЬКИЙ ЗАРЯД БАТАРЕЇ: %d%%. Перехід у Deep Sleep...", battery_monitor.getPercentage());
-        led.setOn(false); // Гарантуємо вимкнення світла
+        led.prepareForSleep(); // Повне вимкнення та фіксація 0 на пінах
         esp_sleep_enable_timer_wakeup(3600ULL * 1000000ULL); // Сон на 1 годину (3600 секунд)
+        // Дозволяємо пробудження, якщо напруга на GPIO 0 стане HIGH (наприклад, підключили зарядку)
+        gpio_wakeup_enable(GPIO_NUM_0, GPIO_INTR_HIGH_LEVEL);
+        esp_sleep_enable_gpio_wakeup();
         esp_deep_sleep_start();
     }
 
@@ -118,8 +121,10 @@ extern "C" void app_main(void)
             // Перевірка батареї
             if (battery_monitor.getPercentage() < 5) {
                 ESP_LOGE(TAG, "Критично низький заряд під час роботи: %d%%. Deep Sleep...", battery_monitor.getPercentage());
-                led.setOn(false);
+                led.prepareForSleep();
                 esp_sleep_enable_timer_wakeup(3600ULL * 1000000ULL); // 1 година
+                gpio_wakeup_enable(GPIO_NUM_0, GPIO_INTR_HIGH_LEVEL);
+        esp_sleep_enable_gpio_wakeup();
                 esp_deep_sleep_start();
             }
 

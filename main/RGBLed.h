@@ -12,6 +12,9 @@ public:
     void toggle();
     bool isOn() const;
     
+    // Повне вимкнення та фіксація пінів перед глибоким сном
+    void prepareForSleep();
+    
     // Оновлює фізичний стан ШИМ (враховуючи режим 'Тільки вночі')
     void updatePhysical();
     

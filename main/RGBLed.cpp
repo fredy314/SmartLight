@@ -112,6 +112,30 @@ void RGBLed::toggle() {
     setOn(!state_on);
 }
 
+void RGBLed::prepareForSleep() {
+    state_on = false;
+    updatePhysical();
+    
+    // Перемикаємо піни з LEDC (ШИМ) на звичайний GPIO вихід
+    gpio_reset_pin(pin_r);
+    gpio_reset_pin(pin_g);
+    gpio_reset_pin(pin_b);
+    
+    gpio_set_direction(pin_r, GPIO_MODE_OUTPUT);
+    gpio_set_direction(pin_g, GPIO_MODE_OUTPUT);
+    gpio_set_direction(pin_b, GPIO_MODE_OUTPUT);
+    
+    // Встановлюємо 0 (вимкнено)
+    gpio_set_level(pin_r, 0);
+    gpio_set_level(pin_g, 0);
+    gpio_set_level(pin_b, 0);
+    
+    // Фіксуємо стан піна для Deep Sleep
+    gpio_hold_en(pin_r);
+    gpio_hold_en(pin_g);
+    gpio_hold_en(pin_b);
+}
+
 void RGBLed::setBrightness(uint8_t br) {
     brightness = (br > 100) ? 100 : br;
     saveToNVS();
