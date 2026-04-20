@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "RGBLed.h"
 #include "SunTimeManager.h"
+#include "BatteryMonitor.h"
 
 extern RGBLed led; // Оголошуємо зовнішній об'єкт світильника
 
@@ -285,14 +286,18 @@ esp_err_t WebServerManager::status_get_handler(httpd_req_t *req) {
     }
     
     char response[400];
+    extern BatteryMonitor battery_monitor;
+    
     snprintf(response, sizeof(response), 
              "{\"on\":%s,\"r\":%d,\"g\":%d,\"b\":%d,\"brightness\":%d,\"night_mode\":%s,\"time\":\"%s\",\"synced\":%s,"
              "\"sunrise\":\"%s\",\"sunset\":\"%s\","
+             "\"bat_perc\":%d,\"bat_vol\":%.2f,"
              "\"version\":\"%s\",\"project\":\"%s\"}", 
              led.isOn() ? "true" : "false", led.getR(), led.getG(), led.getB(), led.getBrightness(),
              led.getNightModeOnly() ? "true" : "false",
              timeStr, SunTimeManager::isTimeSynced() ? "true" : "false",
              sunriseStr, sunsetStr,
+             battery_monitor.getPercentage(), battery_monitor.getVoltage(),
              app_desc->version, app_desc->project_name);
     
     httpd_resp_set_type(req, "application/json");

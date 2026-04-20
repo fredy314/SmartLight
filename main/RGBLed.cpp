@@ -4,6 +4,7 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include "SunTimeManager.h"
 
 static const char* TAG = "RGBLed";
 
@@ -72,23 +73,31 @@ void RGBLed::setColor(uint8_t r, uint8_t g, uint8_t b) {
     color_g = g;
     color_b = b;
     saveToNVS();
-    
-    // Якщо світлодіоди увімкнені, одразу оновлюємо яскравість
-    if (state_on) {
-        setOn(true); 
-    }
+    updatePhysical();
 }
 
 void RGBLed::setOn(bool on) {
     if (state_on != on) {
         state_on = on;
         saveToNVS();
+        MqttManager::publishAll();
     }
+    updatePhysical();
+}
+
+void RGBLed::updatePhysical() {
+    bool physically_on = state_on;
     
-    // Визначаємо яскравість з урахуванням відсотка brightness
-    uint32_t r_duty = state_on ? (color_r * brightness / 100) : 0;
-    uint32_t g_duty = state_on ? (color_g * brightness / 100) : 0;
-    uint32_t b_duty = state_on ? (color_b * brightness / 100) : 0;
+    // Якщо увімкнено "Тільки вночі", перевіряємо чи зараз ніч
+    if (state_on && night_mode_only) {
+        if (!SunTimeManager::isNight()) {
+            physically_on = false;
+        }
+    }
+
+    uint32_t r_duty = physically_on ? (color_r * brightness / 100) : 0;
+    uint32_t g_duty = physically_on ? (color_g * brightness / 100) : 0;
+    uint32_t b_duty = physically_on ? (color_b * brightness / 100) : 0;
     
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, r_duty);
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, g_duty);
@@ -97,9 +106,6 @@ void RGBLed::setOn(bool on) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_2);
-    
-    // Публікуємо зміни в Home Assistant (якщо ініціалізовано)
-    MqttManager::publishAll();
 }
 
 void RGBLed::toggle() {
@@ -109,9 +115,7 @@ void RGBLed::toggle() {
 void RGBLed::setBrightness(uint8_t br) {
     brightness = (br > 100) ? 100 : br;
     saveToNVS();
-    if (state_on) {
-        setOn(true); // Оновлюємо відсотки
-    }
+    updatePhysical();
 }
 
 void RGBLed::setNightModeOnly(bool night_mode) {
@@ -119,6 +123,7 @@ void RGBLed::setNightModeOnly(bool night_mode) {
         night_mode_only = night_mode;
         saveToNVS();
         MqttManager::publishAll();
+        updatePhysical();
     }
 }
 

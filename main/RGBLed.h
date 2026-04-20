@@ -12,6 +12,9 @@ public:
     void toggle();
     bool isOn() const;
     
+    // Оновлює фізичний стан ШИМ (враховуючи режим 'Тільки вночі')
+    void updatePhysical();
+    
     // Встановлює колір (0-255 для кожного каналу)
     void setColor(uint8_t r, uint8_t g, uint8_t b);
     

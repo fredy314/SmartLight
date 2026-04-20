@@ -12,6 +12,8 @@
 #include "EspNowTimeSync.h"
 #include "WebServerManager.h"
 #include "MqttManager.h"
+#include "BatteryMonitor.h"
+#include "esp_sleep.h"
 
 static const char *TAG = "SmartLightApp";
 
@@ -33,6 +35,7 @@ static const char *TAG = "SmartLightApp";
 #define TOUCH_THRESHOLD 150 
 
 RGBLed led(LIGHT_PIN_R, LIGHT_PIN_G, LIGHT_PIN_B);
+BatteryMonitor battery_monitor(0); // ADC1_CH0 на GPIO 0
 
 extern "C" void app_main(void)
 {
@@ -57,9 +60,25 @@ extern "C" void app_main(void)
     ESP_LOGI(TAG, "Power Management enabled: DFS (160-40 MHz) + Light Sleep");
 #endif
 
+    // Ініціалізація батареї
+    battery_monitor.init();
+    
+    // Робимо кілька швидких зчитувань для наповнення буфера
+    for (int i = 0; i < 10; i++) {
+        battery_monitor.update();
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    
+    // Перевірка заряду перед стартом системи
+    if (battery_monitor.getPercentage() < 5) {
+        ESP_LOGE(TAG, "КРИТИЧНО НИЗЬКИЙ ЗАРЯД БАТАРЕЇ: %d%%. Перехід у Deep Sleep...", battery_monitor.getPercentage());
+        led.setOn(false); // Гарантуємо вимкнення світла
+        esp_sleep_enable_timer_wakeup(3600ULL * 1000000ULL); // Сон на 1 годину (3600 секунд)
+        esp_deep_sleep_start();
+    }
+
+    // Ініціалізація світлодіодів (завантажує стан з NVS)
     led.init();
-    // Встановлюємо початковий колір, наприклад, приємний теплий білий/жовтуватий:
-    led.setColor(255, 200, 50); 
 
     SoftCapacitiveSensor sensor(TOUCH_SEND_PIN, TOUCH_RECEIVE_PIN, TOUCH_THRESHOLD);
     sensor.init();
@@ -92,15 +111,20 @@ extern "C" void app_main(void)
             ESP_LOGI(TAG, ">>> ДОТИК ЗАФІКСОВАНО! Світло: %s", led.isOn() ? "УВІМКНЕНО" : "ВИМКНЕНО");
         }*/
 
-        // Щосекунди перевіряємо режим "Тільки вночі"
+        // Щосекунди перевіряємо режим "Тільки вночі" та стан батареї
         if (++loop_counter >= 33) { // 33 * 30ms ~= 1000ms
             loop_counter = 0;
-            if (led.getNightModeOnly() && led.isOn()) {
-                if (!SunTimeManager::isNight()) {
-                    ESP_LOGI(TAG, "Daytime detected, Night Mode is ON. Turning off light.");
-                    led.setOn(false);
-                }
+            
+            // Перевірка батареї
+            if (battery_monitor.getPercentage() < 5) {
+                ESP_LOGE(TAG, "Критично низький заряд під час роботи: %d%%. Deep Sleep...", battery_monitor.getPercentage());
+                led.setOn(false);
+                esp_sleep_enable_timer_wakeup(3600ULL * 1000000ULL); // 1 година
+                esp_deep_sleep_start();
             }
+
+            // Оновлюємо фізичний стан світла (на випадок зміни дня/ночі)
+            led.updatePhysical();
         }
 
         vTaskDelay(pdMS_TO_TICKS(30));

@@ -128,6 +128,14 @@ function updateUI(data) {
     document.getElementById('sunrise-val').innerText = data.sunrise;
     document.getElementById('sunset-val').innerText = data.sunset;
     document.getElementById('version-val').innerText = data.version;
+
+    if (data.bat_perc !== undefined) {
+        document.getElementById('bat-perc-val').innerText = data.bat_perc + "%";
+        document.getElementById('bat-vol-val').innerText = data.bat_vol + " V";
+        
+        const batColor = data.bat_perc > 20 ? "#4caf50" : (data.bat_perc > 5 ? "#f39c12" : "#d73a49");
+        document.getElementById('bat-perc-val').style.color = batColor;
+    }
     
     const statusBadge = document.getElementById('connection-status');
     statusBadge.innerText = 'Онлайн';

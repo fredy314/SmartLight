@@ -6,13 +6,19 @@
 #include <cstring>
 #include <new>
 #include "RGBLed.h"
+#include "BatteryMonitor.h"
 
 extern RGBLed led; // Оголошуємо зовнішній об'єкт світильника
+extern BatteryMonitor battery_monitor; // Оголошуємо зовнішній об'єкт батареї
 
 std::unique_ptr<MQTTRemote> MqttManager::_mqtt_remote;
 std::unique_ptr<HaBridge> MqttManager::_ha_bridge;
 std::unique_ptr<HaEntityLight> MqttManager::_ha_entity_light;
 std::unique_ptr<HaEntitySwitch> MqttManager::_ha_entity_switch;
+std::unique_ptr<HaEntityString> MqttManager::_ha_entity_battery_level;
+std::unique_ptr<HaEntityVoltage> MqttManager::_ha_entity_battery_voltage;
+static uint32_t _mqtt_connect_tick = 0;
+static bool _mqtt_commands_enabled = false;
 nlohmann::json MqttManager::_json_this_device_doc;
 
 const char* MqttManager::TAG = "MqttManager";
@@ -50,22 +56,35 @@ void MqttManager::init() {
     HaEntityLight::Configuration lightConfig;
     lightConfig.with_brightness = true;
     lightConfig.with_rgb_color = true;
-    lightConfig.retain = true;
+    lightConfig.retain = true; // Повертаємо retain для станів, це важливо для HA
     
     _ha_entity_light = std::make_unique<HaEntityLight>(*_ha_bridge, "Світильник", std::string("light"), lightConfig);
 
     // Створюємо сутність Switch для режиму "Тільки вночі"
     HaEntitySwitch::Configuration switchConfig;
-    switchConfig.retain = true;
+    switchConfig.retain = true; // Повертаємо retain
     _ha_entity_switch = std::make_unique<HaEntitySwitch>(*_ha_bridge, "Тільки темрява", std::string("dark"), switchConfig);
+
+    // Створюємо сутність Sensor для рівня заряду батареї (%)
+    HaEntityString::Configuration batLevelConfig;
+    batLevelConfig.device_class = "battery";
+    batLevelConfig.force_update = true; // Дозволяємо HA бачити оновлення навіть якщо % той самий
+    _ha_entity_battery_level = std::make_unique<HaEntityString>(*_ha_bridge, "Заряд батареї", std::string("battery"), batLevelConfig);
+
+    // Створюємо сутність Sensor для напруги батареї (В)
+    HaEntityVoltage::Configuration batVolConfig;
+    batVolConfig.unit = HaEntityVoltage::Unit::V;
+    _ha_entity_battery_voltage = std::make_unique<HaEntityVoltage>(*_ha_bridge, "Напруга батареї", std::string("voltage"), batVolConfig);
 
     // Коллбеки від Home Assistant
     _ha_entity_light->setOnOn([&](bool on) {
+        if (!_mqtt_commands_enabled) return;
         ESP_LOGI(TAG, "MQTT Command: Light %s", on ? "ON" : "OFF");
         led.setOn(on);
     });
 
     _ha_entity_light->setOnBrightness([&](uint8_t brightness) {
+        if (!_mqtt_commands_enabled) return;
         // У Home Assistant яскравість 0-255. У нас у класі RGBLed - 0-100.
         uint8_t percent = (uint32_t)brightness * 100 / 255;
         ESP_LOGI(TAG, "MQTT Command: Brightness %d (%d%%)", brightness, percent);
@@ -73,11 +92,13 @@ void MqttManager::init() {
     });
 
     _ha_entity_light->setOnRgb([&](HaEntityLight::RGB rgb) {
+        if (!_mqtt_commands_enabled) return;
         ESP_LOGI(TAG, "MQTT Command: RGB Color (%d, %d, %d)", rgb.r, rgb.g, rgb.b);
         led.setColor(rgb.r, rgb.g, rgb.b);
     });
 
     _ha_entity_switch->setOnState([&](bool on) {
+        if (!_mqtt_commands_enabled) return;
         ESP_LOGI(TAG, "MQTT Command: Darkness Only %s", on ? "ON" : "OFF");
         led.setNightModeOnly(on);
     });
@@ -91,11 +112,7 @@ void MqttManager::init() {
 
 void MqttManager::publishAll() {
     if (_mqtt_remote && _mqtt_remote->connected()) {
-        // Публікація конфігурацій Home Assistant
-        _ha_entity_light->publishConfiguration();
-        _ha_entity_switch->publishConfiguration();
-
-        // Публікуємо поточний стан
+        // Публікуємо поточний стан світла
         _ha_entity_light->publishIsOn(led.isOn());
         
         // Масштабуємо яскравість 0-100 в 0-255 для HA
@@ -104,12 +121,55 @@ void MqttManager::publishAll() {
         
         _ha_entity_light->publishRgb(led.getR(), led.getG(), led.getB());
         _ha_entity_switch->publishSwitch(led.getNightModeOnly());
+
+        char bat_buf[16];
+        snprintf(bat_buf, sizeof(bat_buf), "%d%%", battery_monitor.getPercentage());
+        _ha_entity_battery_level->publishString(bat_buf);
+
+        _ha_entity_battery_voltage->publishVoltage(battery_monitor.getVoltage());
     }
 }
 
 void MqttManager::mqtt_task(void *pvParameters) {
+    bool last_connected = false;
+    uint32_t last_periodic_sync = 0;
+
     while (1) {
-        MqttManager::publishAll();
-        vTaskDelay(pdMS_TO_TICKS(60000)); // Затримка 60 секунд
+        bool connected = (_mqtt_remote && _mqtt_remote->connected());
+        
+        if (connected) {
+            // Якщо тільки-но підключилися — публікуємо конфігурацію та стан
+            if (!last_connected) {
+                _mqtt_connect_tick = xTaskGetTickCount();
+                _mqtt_commands_enabled = false; // Вимикаємо команди при підключенні
+                ESP_LOGI(TAG, "MQTT Connected! Sending config and waiting for cooldown...");
+                
+                // Публікуємо конфігурацію лише один раз при підключенні
+                _ha_entity_light->publishConfiguration();
+                _ha_entity_switch->publishConfiguration();
+                _ha_entity_battery_level->publishConfiguration();
+                _ha_entity_battery_voltage->publishConfiguration();
+
+                MqttManager::publishAll();
+                last_periodic_sync = xTaskGetTickCount();
+            }
+            
+            // Вмикаємо команди лише через 10 секунд стабільного підключення
+            if (!_mqtt_commands_enabled && (xTaskGetTickCount() - _mqtt_connect_tick > pdMS_TO_TICKS(10000))) {
+                _mqtt_commands_enabled = true;
+                ESP_LOGI(TAG, "MQTT Commands now ENABLED");
+            }
+            
+            // Періодична синхронізація стану раз на 30 секунд (частіше для батареї)
+            if (xTaskGetTickCount() - last_periodic_sync > pdMS_TO_TICKS(30000)) {
+                MqttManager::publishAll();
+                last_periodic_sync = xTaskGetTickCount();
+            }
+        } else {
+            _mqtt_commands_enabled = false;
+        }
+        
+        last_connected = connected;
+        vTaskDelay(pdMS_TO_TICKS(1000)); // Перевіряємо статус щосекунди
     }
 }
